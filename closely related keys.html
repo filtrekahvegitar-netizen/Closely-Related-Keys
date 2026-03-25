@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Close-Tone Network Map</title>
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --text-main: #e5e5e5;
+            --text-dim: #555555;
+            --major-color: #ffffff;
+            --minor-color: #aaaaaa;
+            --line-blue: #3b82f6;
+            --line-green: #22c55e;
+            --node-radius: 28px;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+
+        h2 {
+            margin-bottom: 10px;
+            font-weight: 300;
+            letter-spacing: 1px;
+            text-align: center;
+        }
+
+        .instructions {
+            font-size: 0.9rem;
+            color: #aaa;
+            margin-bottom: 20px;
+            max-width: 700px;
+            text-align: justify;
+            line-height: 1.5;
+            padding: 0 20px;
+        }
+
+        .footer {
+            margin-top: 20px;
+            font-size: 0.75rem;
+            color: #444;
+            letter-spacing: 0.5px;
+            text-align: center;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1 / 1;
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+
+        /* Lines */
+        .connection {
+            stroke-width: 2;
+            transition: stroke-opacity 0.4s ease, stroke-width 0.4s ease;
+            stroke-linecap: round;
+        }
+
+        .blue-line {
+            stroke: var(--line-blue);
+            opacity: 0.1;
+        }
+
+        .green-line {
+            stroke: var(--line-green);
+            opacity: 0.1;
+        }
+
+        /* Active States for Lines */
+        .blue-line.active {
+            opacity: 1;
+            stroke-width: 4;
+            filter: drop-shadow(0 0 5px var(--line-blue));
+        }
+
+        .green-line.active {
+            opacity: 1;
+            stroke-width: 4;
+            filter: drop-shadow(0 0 5px var(--line-green));
+        }
+
+        /* Nodes (Circles representing keys) */
+        .node-group {
+            cursor: pointer;
+            transition: transform 0.2s ease, opacity 0.4s ease;
+        }
+
+        .node-group:hover {
+            transform: scale(1.1);
+        }
+
+        .node-circle {
+            fill: #2a2a2a;
+            stroke: #444;
+            stroke-width: 2px;
+            transition: stroke 0.3s ease, fill 0.3s ease;
+        }
+
+        .node-text {
+            font-size: 14px;
+            font-weight: bold;
+            text-anchor: middle;
+            dominant-baseline: middle;
+            user-select: none;
+            pointer-events: none;
+        }
+
+        /* Specific text colors */
+        .major-text { fill: var(--major-color); }
+        .minor-text { fill: var(--minor-color); font-weight: normal; }
+
+        /* Dimming effect when one is selected */
+        .dimmed {
+            opacity: 0.2;
+        }
+        
+        .highlighted .node-circle {
+            fill: #333;
+            stroke: #fff;
+        }
+
+    </style>
+</head>
+<body>
+
+    <h2>Close-Tone Network Map</h2>
+    <div class="instructions">
+        The app demonstrates keys which are 1 sharp/flat away from the selected key. If selected key has a sharp or sharps, the closely related keys will be the ones which also contain a sharp or sharps. Vice versa, flat-keys are related to closely-related flat keys. Upper case stands for major keys while the lower case stands for minor keys. Blue lines shows the relative keys.
+    </div>
+
+    <div id="canvas-container">
+        <svg id="network-svg" viewBox="0 0 600 600"></svg>
+    </div>
+
+    <div class="footer">
+        &copy; Res. Assist. Orhan Torun, 2025-2026
+    </div>
+
+<script>
+    const svg = document.getElementById('network-svg');
+    const centerX = 300;
+    const centerY = 300;
+    const majorRadius = 220;
+    const minorRadius = 140;
+
+    // Ordered Circle of Fifths
+    const keys = [
+        { major: 'C', minor: 'a', sharp: 0 },   // 0: 12 o'clock
+        { major: 'G', minor: 'e', sharp: 1 },   // 1
+        { major: 'D', minor: 'b', sharp: 2 },   // 2
+        { major: 'A', minor: 'f#', sharp: 3 },  // 3
+        { major: 'E', minor: 'c#', sharp: 4 },  // 4
+        { major: 'B', minor: 'g#', sharp: 5 },  // 5
+        { major: 'F#', minor: 'd#', sharp: 6 }, // 6
+        { major: 'Db', minor: 'bb', sharp: -5 },// 7
+        { major: 'Ab', minor: 'f', sharp: -4 }, // 8
+        { major: 'Eb', minor: 'c', sharp: -3 }, // 9
+        { major: 'Bb', minor: 'g', sharp: -2 }, // 10
+        { major: 'F', minor: 'd', sharp: -1 }   // 11
+    ];
+
+    // Helper: Degrees to Radians (Starting at -90deg for 12 o'clock)
+    function getCoord(index, radius) {
+        const angleDeg = (index * 30) - 90;
+        const angleRad = angleDeg * (Math.PI / 180);
+        return {
+            x: centerX + radius * Math.cos(angleRad),
+            y: centerY + radius * Math.sin(angleRad)
+        };
+    }
+
+    // Helper: Modulo for array wrapping
+    function getIndex(i) {
+        return (i + 12) % 12;
+    }
+
+    // 1. Generate Lines first (so they are behind nodes)
+    const linesContainer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    svg.appendChild(linesContainer);
+
+    // Store line references to toggle classes later
+    const connections = [];
+
+    keys.forEach((key, i) => {
+        const majPos = getCoord(i, majorRadius);
+        const minPos = getCoord(i, minorRadius);
+        
+        // Neighbor Positions (Major)
+        const nextMajPos = getCoord(getIndex(i + 1), majorRadius);
+        
+        // Neighbor Positions (Minor)
+        const nextMinPos = getCoord(getIndex(i + 1), minorRadius);
+
+        // --- BLUE LINES (Relative) ---
+        // Connect Major[i] to Minor[i]
+        const blueLine = createLine(majPos, minPos, 'connection blue-line', `blue-${i}`);
+        linesContainer.appendChild(blueLine);
+        
+        connections.push({
+            type: 'relative',
+            element: blueLine,
+            indices: [i] // Associated with index i
+        });
+
+        // --- GREEN LINES (Modulation) ---
+        // Connect Major[i] to Major[i+1] (Next neighbor)
+        const greenLineMaj = createLine(majPos, nextMajPos, 'connection green-line', `green-maj-${i}`);
+        linesContainer.appendChild(greenLineMaj);
+
+        connections.push({
+            type: 'modulation',
+            element: greenLineMaj,
+            indices: [i, getIndex(i+1)] // Associated with both keys
+        });
+
+        // Connect Minor[i] to Minor[i+1] (Next neighbor)
+        const greenLineMin = createLine(minPos, nextMinPos, 'connection green-line', `green-min-${i}`);
+        linesContainer.appendChild(greenLineMin);
+
+        connections.push({
+            type: 'modulation',
+            element: greenLineMin,
+            indices: [i, getIndex(i+1)]
+        });
+    });
+
+    function createLine(p1, p2, className, id) {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", p1.x);
+        line.setAttribute("y1", p1.y);
+        line.setAttribute("x2", p2.x);
+        line.setAttribute("y2", p2.y);
+        line.setAttribute("class", className);
+        line.setAttribute("id", id);
+        return line;
+    }
+
+    // 2. Generate Nodes (Circles and Text)
+    const nodesContainer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    svg.appendChild(nodesContainer);
+
+    const nodeElements = []; // To store DOM elements for dimming logic
+
+    keys.forEach((k, i) => {
+        // Create Major Node
+        createNode(i, 'major', k.major);
+        // Create Minor Node
+        createNode(i, 'minor', k.minor);
+    });
+
+    function createNode(index, type, label) {
+        const radius = type === 'major' ? majorRadius : minorRadius;
+        const pos = getCoord(index, radius);
+        
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("class", "node-group");
+        g.dataset.index = index; // Store the key index (0-11)
+        
+        // Click Event
+        g.addEventListener('click', (e) => handleKeyClick(index));
+
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", pos.x);
+        circle.setAttribute("cy", pos.y);
+        circle.setAttribute("r", 24);
+        circle.setAttribute("class", "node-circle");
+
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", pos.x);
+        text.setAttribute("y", pos.y + 1); // Slight visual adjustment
+        text.setAttribute("class", `node-text ${type}-text`);
+        text.textContent = label;
+
+        g.appendChild(circle);
+        g.appendChild(text);
+        nodesContainer.appendChild(g);
+        nodeElements.push({ element: g, index: index });
+    }
+
+    // 3. Interaction Logic
+    let activeIndex = null;
+
+    function handleKeyClick(index) {
+        // If clicking the same key, reset
+        if (activeIndex === index) {
+            resetView();
+            return;
+        }
+        activeIndex = index;
+
+        // Reset all visual states first
+        connections.forEach(c => c.element.classList.remove('active'));
+        nodeElements.forEach(n => {
+            n.element.classList.remove('highlighted');
+            n.element.classList.add('dimmed'); // Dim everything initially
+        });
+
+        // Identify relevant indices (Self, +/- 1 neighbor)
+        const neighborLeft = getIndex(index - 1);
+        const neighborRight = getIndex(index + 1);
+        const activeGroup = [index, neighborLeft, neighborRight];
+
+        // Highlight Nodes
+        nodeElements.forEach(n => {
+            if (activeGroup.includes(n.index)) {
+                n.element.classList.remove('dimmed');
+                n.element.classList.add('highlighted');
+            }
+        });
+
+        // Highlight Lines
+        connections.forEach(conn => {
+            if (conn.type === 'relative') {
+                // Blue line for the selected key only
+                if (conn.indices.includes(index)) {
+                    conn.element.classList.add('active');
+                }
+            } else if (conn.type === 'modulation') {
+                // Green lines connecting Self to Left and Self to Right
+                // The connection logic stores [i, i+1]. 
+                // We need connections where the pair matches (index, right) or (left, index)
+                const p1 = conn.indices[0];
+                const p2 = conn.indices[1];
+
+                // Check if this line connects our Key to its neighbors
+                const isRightLink = (p1 === index && p2 === neighborRight) || (p2 === index && p1 === neighborRight);
+                const isLeftLink = (p1 === neighborLeft && p2 === index) || (p2 === neighborLeft && p1 === index);
+
+                if (isRightLink || isLeftLink) {
+                    conn.element.classList.add('active');
+                }
+            }
+        });
+    }
+
+    function resetView() {
+        activeIndex = null;
+        connections.forEach(c => c.element.classList.remove('active'));
+        nodeElements.forEach(n => {
+            n.element.classList.remove('dimmed');
+            n.element.classList.remove('highlighted');
+        });
+    }
+
+</script>
+</body>
+</html>
